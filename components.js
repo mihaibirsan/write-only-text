@@ -21,6 +21,7 @@ function TextRenderer({ doc }) {
 // TextInput Component - hidden input for capturing keystrokes with plugin support
 function TextInput({ doc, onDocChange }) {
   const textareaRef = useRef(null);
+  const lastPasteRef = useRef(null);
 
   const handleInput = (event) => {
     const newDoc = {
@@ -49,6 +50,88 @@ function TextInput({ doc, onDocChange }) {
         console.log('Input blocked:', validation.reason);
       }
       return;
+    }
+
+    const inputType = event.nativeEvent.inputType;
+    const paste = lastPasteRef.current;
+    if (inputType === 'insertFromPaste') {
+      const text = newDoc.totalString.slice(doc.totalString.length);
+      lastPasteRef.current = text
+        ? {
+            prefix: doc.totalString,
+            text,
+            originalText: text,
+            suffix: '',
+          }
+        : null;
+    } else if (paste) {
+      const pastedPrefix = paste.prefix + paste.text;
+      if (inputType === 'historyUndo') {
+        if (newDoc.totalString.startsWith(pastedPrefix)) {
+          const suffix = newDoc.totalString.slice(pastedPrefix.length);
+          const restoredText = paste.text + suffix;
+          lastPasteRef.current =
+            !paste.suffix &&
+            paste.originalText.startsWith(restoredText) &&
+            restoredText.length > paste.text.length
+              ? { ...paste, text: restoredText, suffix: '' }
+              : { ...paste, suffix };
+        } else if (newDoc.totalString.startsWith(paste.prefix)) {
+          const suffix = paste.suffix
+            ? newDoc.totalString.endsWith(paste.suffix)
+              ? paste.suffix
+              : ''
+            : '';
+          const remainingPaste = newDoc.totalString.slice(
+            paste.prefix.length,
+            suffix ? -suffix.length : undefined,
+          );
+
+          if (
+            paste.originalText.startsWith(remainingPaste) &&
+            remainingPaste.length > paste.text.length
+          ) {
+            lastPasteRef.current = {
+              ...paste,
+              text: remainingPaste,
+              suffix,
+            };
+          } else if (remainingPaste !== paste.text) {
+            newDoc.totalString = paste.prefix + suffix;
+            lastPasteRef.current = null;
+          } else {
+            lastPasteRef.current = {
+              ...paste,
+              text: remainingPaste,
+              suffix,
+            };
+          }
+        } else {
+          lastPasteRef.current = null;
+        }
+      } else if (inputType === 'deleteContentBackward') {
+        if (newDoc.totalString.startsWith(pastedPrefix)) {
+          lastPasteRef.current = {
+            ...paste,
+            suffix: newDoc.totalString.slice(pastedPrefix.length),
+          };
+        } else if (newDoc.totalString.startsWith(paste.prefix)) {
+          lastPasteRef.current = {
+            ...paste,
+            text: newDoc.totalString.slice(paste.prefix.length),
+            suffix: '',
+          };
+        } else {
+          lastPasteRef.current = null;
+        }
+      } else if (newDoc.totalString.startsWith(pastedPrefix)) {
+        lastPasteRef.current = {
+          ...paste,
+          suffix: newDoc.totalString.slice(pastedPrefix.length),
+        };
+      } else {
+        lastPasteRef.current = null;
+      }
     }
 
     // TODO: Is there a better way to model this as reactive?
